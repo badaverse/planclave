@@ -92,6 +92,7 @@ export async function GET(
   const output = `# Planclave Review: ${plan.title}
 
 Plan ID: ${id}
+Plan file: ${plan.planFilename || "unknown"}
 버전: ${latestVersionNum}
 리뷰 완료: ${completedReviewers.length}/${allReviewers.length} (${completedNames}; 미완료: ${incompleteNames})
 미해결 스레드: ${openThreads.length}개
