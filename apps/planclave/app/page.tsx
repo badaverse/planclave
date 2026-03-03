@@ -1,23 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import IdentityDialog from "@/components/IdentityDialog";
-
-interface Plan {
-  id: string;
-  title: string;
-  projectName: string;
-  planFilename: string;
-  createdByName: string;
-  createdAt: number;
-  updatedAt: number;
-  latestVersion?: number;
-  openThreadCount?: number;
-}
+import ViewToggle from "@/components/ViewToggle";
+import ProjectFilter from "@/components/ProjectFilter";
+import KanbanBoard from "@/components/KanbanBoard";
+import type { Plan, PlanStatus } from "@/lib/types";
 
 function relativeTime(ts: number): string {
   const now = Date.now();
@@ -37,6 +29,8 @@ function relativeTime(ts: number): string {
   });
 }
 
+type ViewMode = "list" | "kanban";
+
 export default function Home() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [identity, setIdentity] = useState<{
@@ -45,10 +39,16 @@ export default function Home() {
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [showIdentity, setShowIdentity] = useState(false);
+  const [view, setView] = useState<ViewMode>(() => {
+    if (typeof window === "undefined") return "list";
+    return (
+      (localStorage.getItem("planclave_view_preference") as ViewMode) || "list"
+    );
+  });
+  const [selectedProject, setSelectedProject] = useState<string | null>(null);
 
   useEffect(() => {
     async function init() {
-      // Check identity
       const meRes = await fetch("/api/me");
       if (meRes.ok) {
         setIdentity(await meRes.json());
@@ -56,7 +56,6 @@ export default function Home() {
         setShowIdentity(true);
       }
 
-      // Fetch plans
       const plansRes = await fetch("/api/plans");
       if (plansRes.ok) {
         setPlans(await plansRes.json());
@@ -66,8 +65,52 @@ export default function Home() {
     init();
   }, []);
 
+  const handleViewChange = useCallback((v: ViewMode) => {
+    setView(v);
+    localStorage.setItem("planclave_view_preference", v);
+  }, []);
+
+  const projects = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of plans) {
+      if (p.projectName) set.add(p.projectName);
+    }
+    return Array.from(set).sort();
+  }, [plans]);
+
+  const filteredPlans = useMemo(() => {
+    if (!selectedProject) return plans;
+    return plans.filter((p) => p.projectName === selectedProject);
+  }, [plans, selectedProject]);
+
+  const handleStatusChange = useCallback(
+    async (planId: string, newStatus: PlanStatus): Promise<boolean> => {
+      try {
+        const res = await fetch(`/api/plans/${planId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: newStatus }),
+        });
+        if (!res.ok) return false;
+
+        // Update local state
+        setPlans((prev) =>
+          prev.map((p) => (p.id === planId ? { ...p, status: newStatus } : p))
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    []
+  );
+
   return (
-    <main className="mx-auto max-w-3xl px-6 py-16 font-body">
+    <main
+      className={`mx-auto px-6 py-16 font-body ${
+        view === "kanban" ? "max-w-6xl" : "max-w-3xl"
+      }`}
+    >
       {/* ── Top bar: user identity pill ── */}
       {identity && (
         <div className="fixed top-5 right-6 z-50">
@@ -188,108 +231,133 @@ export default function Home() {
           </div>
         </div>
       ) : (
-        /* ── Plan cards list ── */
-        <div className="space-y-3">
-          <div className="mb-4 flex items-center justify-between">
-            <p className="text-sm text-muted-foreground">
-              {plans.length} {plans.length === 1 ? "plan" : "plans"}
-            </p>
+        <>
+          {/* ── Toolbar: filter + view toggle ── */}
+          <div className="mb-6 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <p className="shrink-0 text-sm text-muted-foreground">
+                {filteredPlans.length}{" "}
+                {filteredPlans.length === 1 ? "plan" : "plans"}
+              </p>
+              {projects.length > 0 && (
+                <>
+                  <span className="text-border">|</span>
+                  <ProjectFilter
+                    projects={projects}
+                    selected={selectedProject}
+                    onSelect={setSelectedProject}
+                  />
+                </>
+              )}
+            </div>
+            <ViewToggle view={view} onViewChange={handleViewChange} />
           </div>
 
-          {plans.map((plan, index) => (
-            <Link
-              key={plan.id}
-              href={`/plans/${plan.id}`}
-              className="block"
-            >
-              <Card
-                className="card-hover animate-slide-up group relative overflow-hidden border-border/50 py-0"
-                style={{ animationDelay: `${index * 60}ms` }}
-              >
-                {/* Left amber accent bar */}
-                <div
-                  className="absolute top-0 left-0 h-full w-0.5 transition-all duration-200 group-hover:w-1"
-                  style={{ background: "oklch(0.82 0.155 75)" }}
-                />
+          {/* ── View: List or Kanban ── */}
+          {view === "list" ? (
+            <div className="space-y-3">
+              {filteredPlans.map((plan, index) => (
+                <Link
+                  key={plan.id}
+                  href={`/plans/${plan.id}`}
+                  className="block"
+                >
+                  <Card
+                    className="card-hover animate-slide-up group relative overflow-hidden border-border/50 py-0"
+                    style={{ animationDelay: `${index * 60}ms` }}
+                  >
+                    {/* Left amber accent bar */}
+                    <div
+                      className="absolute top-0 left-0 h-full w-0.5 transition-all duration-200 group-hover:w-1"
+                      style={{ background: "oklch(0.82 0.155 75)" }}
+                    />
 
-                <CardContent className="flex items-center gap-4 py-4 pl-5 pr-5">
-                  {/* Left: plan details */}
-                  <div className="min-w-0 flex-1">
-                    {/* Project badge */}
-                    {plan.projectName && (
-                      <span
-                        className="mb-1.5 inline-block rounded px-1.5 py-0.5 font-mono text-[11px] font-medium"
-                        style={{
-                          background: "oklch(0.82 0.155 75 / 10%)",
-                          color: "oklch(0.82 0.155 75 / 80%)",
-                        }}
-                      >
-                        {plan.projectName}
-                      </span>
-                    )}
+                    <CardContent className="flex items-center gap-4 py-4 pl-5 pr-5">
+                      {/* Left: plan details */}
+                      <div className="min-w-0 flex-1">
+                        {/* Project badge */}
+                        {plan.projectName && (
+                          <span
+                            className="mb-1.5 inline-block rounded px-1.5 py-0.5 font-mono text-[11px] font-medium"
+                            style={{
+                              background: "oklch(0.82 0.155 75 / 10%)",
+                              color: "oklch(0.82 0.155 75 / 80%)",
+                            }}
+                          >
+                            {plan.projectName}
+                          </span>
+                        )}
 
-                    {/* Plan title */}
-                    <h2 className="truncate font-display text-[15px] font-semibold leading-snug text-foreground">
-                      {plan.title}
-                    </h2>
+                        {/* Plan title */}
+                        <h2 className="truncate font-display text-[15px] font-semibold leading-snug text-foreground">
+                          {plan.title}
+                        </h2>
 
-                    {/* Filename */}
-                    {plan.planFilename && (
-                      <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground/50">
-                        {plan.planFilename}
-                      </p>
-                    )}
+                        {/* Filename */}
+                        {plan.planFilename && (
+                          <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground/50">
+                            {plan.planFilename}
+                          </p>
+                        )}
 
-                    {/* Author + time */}
-                    <div className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <span>{plan.createdByName}</span>
-                      <span className="opacity-40">/</span>
-                      <span className="opacity-70">
-                        {relativeTime(plan.updatedAt)}
-                      </span>
-                    </div>
-                  </div>
+                        {/* Author + time */}
+                        <div className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+                          <span>{plan.createdByName}</span>
+                          <span className="opacity-40">/</span>
+                          <span className="opacity-70">
+                            {relativeTime(plan.updatedAt)}
+                          </span>
+                        </div>
+                      </div>
 
-                  {/* Right: version badge + thread count */}
-                  <div className="flex shrink-0 flex-col items-end gap-2">
-                    {plan.latestVersion != null && (
-                      <Badge
-                        variant="secondary"
-                        className="font-mono text-[11px] tabular-nums"
-                      >
-                        v{plan.latestVersion}
-                      </Badge>
-                    )}
-                    {plan.openThreadCount != null && plan.openThreadCount > 0 && (
-                      <span
-                        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium"
-                        style={{
-                          background: "oklch(0.82 0.155 75 / 12%)",
-                          color: "oklch(0.82 0.155 75)",
-                        }}
-                      >
-                        <svg
-                          className="h-3 w-3"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          strokeWidth={2}
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.087.16 2.185.283 3.293.369V21l4.076-4.076a1.526 1.526 0 0 1 1.037-.443 48.282 48.282 0 0 0 5.68-.494c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0 0 12 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018Z"
-                          />
-                        </svg>
-                        {plan.openThreadCount}
-                      </span>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
-          ))}
-        </div>
+                      {/* Right: version badge + thread count */}
+                      <div className="flex shrink-0 flex-col items-end gap-2">
+                        {plan.latestVersion != null && (
+                          <Badge
+                            variant="secondary"
+                            className="font-mono text-[11px] tabular-nums"
+                          >
+                            v{plan.latestVersion}
+                          </Badge>
+                        )}
+                        {plan.openThreadCount != null &&
+                          plan.openThreadCount > 0 && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium"
+                              style={{
+                                background: "oklch(0.82 0.155 75 / 12%)",
+                                color: "oklch(0.82 0.155 75)",
+                              }}
+                            >
+                              <svg
+                                className="h-3 w-3"
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                stroke="currentColor"
+                                strokeWidth={2}
+                              >
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  d="M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.087.16 2.185.283 3.293.369V21l4.076-4.076a1.526 1.526 0 0 1 1.037-.443 48.282 48.282 0 0 0 5.68-.494c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0 0 12 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018Z"
+                                />
+                              </svg>
+                              {plan.openThreadCount}
+                            </span>
+                          )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <KanbanBoard
+              plans={filteredPlans}
+              onStatusChange={handleStatusChange}
+            />
+          )}
+        </>
       )}
 
       <IdentityDialog

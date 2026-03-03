@@ -6,6 +6,9 @@ export const plans = sqliteTable("plans", {
   title: text("title").notNull(),
   projectName: text("project_name").notNull().default(""),
   planFilename: text("plan_filename").notNull().default(""),
+  status: text("status", { enum: ["draft", "in_review", "approved", "completed"] })
+    .notNull()
+    .default("draft"),
   createdByEmail: text("created_by_email").notNull(),
   createdByName: text("created_by_name").notNull(),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),

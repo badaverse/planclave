@@ -209,6 +209,15 @@ body::before {
     animation: glowPulse 2s ease-in-out infinite;
 }
 
+/* ─── Hide scrollbar utility ─── */
+.scrollbar-none::-webkit-scrollbar {
+    display: none;
+}
+.scrollbar-none {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+
 /* ─── Highlight.js syntax theme (amber-tinted dark) ─── */
 .hljs {
     color: oklch(0.88 0.01 80);

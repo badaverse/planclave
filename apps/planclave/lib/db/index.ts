@@ -97,6 +97,7 @@ function runMigrations(sqlite: Database.Database) {
   const alterStatements = [
     `ALTER TABLE plans ADD COLUMN project_name TEXT NOT NULL DEFAULT ''`,
     `ALTER TABLE plans ADD COLUMN plan_filename TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE plans ADD COLUMN status TEXT NOT NULL DEFAULT 'draft'`,
   ];
 
   for (const sql of alterStatements) {

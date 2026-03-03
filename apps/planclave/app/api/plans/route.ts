@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import * as schema from "@/lib/db/schema";
 import { getIdentity } from "@/lib/auth";
 
@@ -12,7 +12,31 @@ export async function GET() {
     .orderBy(desc(schema.plans.updatedAt))
     .all();
 
-  return NextResponse.json(allPlans);
+  const enriched = allPlans.map((plan) => {
+    const latestVersion = db
+      .select({ version: schema.planVersions.version })
+      .from(schema.planVersions)
+      .where(eq(schema.planVersions.planId, plan.id))
+      .orderBy(desc(schema.planVersions.version))
+      .limit(1)
+      .get();
+
+    const openThreads = db
+      .select({ count: sql<number>`count(*)` })
+      .from(schema.blockThreads)
+      .where(
+        sql`${schema.blockThreads.planId} = ${plan.id} AND ${schema.blockThreads.status} = 'open'`
+      )
+      .get();
+
+    return {
+      ...plan,
+      latestVersion: latestVersion?.version ?? null,
+      openThreadCount: openThreads?.count ?? 0,
+    };
+  });
+
+  return NextResponse.json(enriched);
 }
 
 export async function POST(request: NextRequest) {
