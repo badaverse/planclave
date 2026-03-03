@@ -362,7 +362,7 @@ export default function PlanDetailPage({
           }))}
           onCreateThread={handleCreateThread}
         >
-          {(blockId: string) => (
+          {(blockId: string, block: Block, { onThreadHover, onThreadUnhover }: { onThreadHover: (startLine: number, endLine: number) => void; onThreadUnhover: () => void }) => (
             <>
               {/* New thread form for this block */}
               {newThreadBlock?.blockId === blockId && (
@@ -408,10 +408,15 @@ export default function PlanDetailPage({
                 <div key={thread.id} className="ml-16">
                   <BlockThread
                     thread={thread}
+                    blockType={block.type}
+                    blockStartLine={block.startLine}
+                    blockContent={block.content}
                     onAddComment={handleAddComment}
                     onResolve={handleResolve}
                     onReopen={handleReopen}
                     onDelete={handleDeleteThread}
+                    onHoverLine={onThreadHover}
+                    onUnhoverLine={onThreadUnhover}
                   />
                 </div>
               ))}
