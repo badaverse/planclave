@@ -12,6 +12,8 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@dnd-kit/helpers": "^0.3.2",
+    "@dnd-kit/react": "^0.3.2",
     "@tailwindcss/postcss": "^4.2.1",
     "better-sqlite3": "^12.6.2",
     "class-variance-authority": "^0.7.1",

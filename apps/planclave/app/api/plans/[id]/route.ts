@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { eq, desc } from "drizzle-orm";
 import * as schema from "@/lib/db/schema";
+import { getIdentity } from "@/lib/auth";
+import { PLAN_STATUSES } from "@/lib/types";
 
 export async function GET(
   _request: NextRequest,
@@ -33,11 +35,26 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const body = await request.json();
-  const { title } = body;
+  const identity = await getIdentity();
+  if (!identity) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
-  if (!title) {
-    return NextResponse.json({ error: "title is required" }, { status: 400 });
+  const body = await request.json();
+  const { title, status } = body;
+
+  if (!title && !status) {
+    return NextResponse.json(
+      { error: "title or status is required" },
+      { status: 400 }
+    );
+  }
+
+  if (status && !PLAN_STATUSES.includes(status)) {
+    return NextResponse.json(
+      { error: `status must be one of: ${PLAN_STATUSES.join(", ")}` },
+      { status: 400 }
+    );
   }
 
   const db = getDb();
@@ -47,8 +64,12 @@ export async function PATCH(
     return NextResponse.json({ error: "Plan not found" }, { status: 404 });
   }
 
+  const updates: Record<string, unknown> = { updatedAt: new Date() };
+  if (title) updates.title = title;
+  if (status) updates.status = status;
+
   db.update(schema.plans)
-    .set({ title, updatedAt: new Date(new Date().getTime()) })
+    .set(updates)
     .where(eq(schema.plans.id, id))
     .run();
 
