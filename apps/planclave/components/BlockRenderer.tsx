@@ -15,6 +15,11 @@ interface ThreadInfo {
   status: "open" | "resolved";
 }
 
+interface HighlightCallbacks {
+  onThreadHover: (startLine: number, endLine: number) => void;
+  onThreadUnhover: () => void;
+}
+
 interface BlockRendererProps {
   blocks: Block[];
   threads?: ThreadInfo[];
@@ -23,7 +28,7 @@ interface BlockRendererProps {
     startLine: number,
     endLine: number
   ) => void;
-  children?: (blockId: string) => React.ReactNode;
+  children?: (blockId: string, block: Block, highlightCallbacks: HighlightCallbacks) => React.ReactNode;
 }
 
 // ---------------------------------------------------------------------------
@@ -202,6 +207,7 @@ function renderHr(): React.ReactNode {
 function CodeBlockRenderer({
   block,
   onCreateThread,
+  externalHighlightLines,
 }: {
   block: Block;
   onCreateThread?: (
@@ -209,6 +215,7 @@ function CodeBlockRenderer({
     startLine: number,
     endLine: number
   ) => void;
+  externalHighlightLines?: Set<number> | null;
 }) {
   const [hoveredLine, setHoveredLine] = useState<number | null>(null);
 
@@ -241,12 +248,14 @@ function CodeBlockRenderer({
             {highlightedLines.map((lineHtml, idx) => {
               const sourceLineNum = firstCodeSourceLine + idx;
               const isHovered = hoveredLine === idx;
+              const isExternalHighlight = externalHighlightLines?.has(sourceLineNum) ?? false;
               return (
                 <div
                   key={idx}
                   className={cn(
-                    "group/codeline flex",
-                    isHovered && "bg-primary/5"
+                    "group/codeline flex transition-colors duration-150",
+                    isHovered && "bg-primary/5",
+                    isExternalHighlight && "bg-primary/10 ring-1 ring-inset ring-primary/20"
                   )}
                   onMouseEnter={() => setHoveredLine(idx)}
                   onMouseLeave={() => setHoveredLine(null)}
@@ -401,6 +410,7 @@ function MermaidBlock({
 function TableRenderer({
   block,
   onCreateThread,
+  externalHighlightLines,
 }: {
   block: Block;
   onCreateThread?: (
@@ -408,6 +418,7 @@ function TableRenderer({
     startLine: number,
     endLine: number
   ) => void;
+  externalHighlightLines?: Set<number> | null;
 }) {
   const [hoveredRow, setHoveredRow] = useState<number | null>(null);
 
@@ -436,6 +447,7 @@ function TableRenderer({
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-border/60 bg-primary/5">
+            <th className="w-10 px-2 py-2 text-center font-mono text-xs text-primary/30">#</th>
             {headerCells.map((cell, idx) => (
               <th
                 key={idx}
@@ -450,55 +462,47 @@ function TableRenderer({
             const cells = parseRow(line);
             const sourceLineNum = block.startLine + bodyStartOffset + rowIdx;
             const isHovered = hoveredRow === rowIdx;
+            const isExternalHighlight = externalHighlightLines?.has(sourceLineNum) ?? false;
             return (
               <tr
                 key={rowIdx}
                 className={cn(
-                  "relative border-b border-border/40 last:border-b-0",
-                  isHovered && "bg-primary/5"
+                  "relative border-b border-border/40 last:border-b-0 transition-colors duration-150",
+                  isHovered && "bg-primary/5",
+                  isExternalHighlight && "bg-primary/10 ring-1 ring-inset ring-primary/20"
                 )}
                 onMouseEnter={() => setHoveredRow(rowIdx)}
                 onMouseLeave={() => setHoveredRow(null)}
               >
+                {/* Row number gutter cell */}
+                <td className="w-10 px-2 py-2 text-center font-mono text-xs text-primary/30 select-none">
+                  {isHovered && onCreateThread ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onCreateThread(
+                          block.id,
+                          sourceLineNum,
+                          sourceLineNum
+                        )
+                      }
+                      className="inline-flex size-5 items-center justify-center rounded bg-primary text-primary-foreground text-xs font-bold transition-colors hover:bg-primary/80"
+                      title={`Start thread on row ${rowIdx + 1}`}
+                    >
+                      +
+                    </button>
+                  ) : (
+                    <>{rowIdx + 1}</>
+                  )}
+                </td>
                 {cells.map((cell, cellIdx) => (
                   <td
                     key={cellIdx}
                     className="px-4 py-2 text-muted-foreground"
-                  >
-                    {cellIdx === 0 ? (
-                      <span className="flex items-center gap-2">
-                        {isHovered && onCreateThread ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onCreateThread(
-                                block.id,
-                                sourceLineNum,
-                                sourceLineNum
-                              )
-                            }
-                            className="inline-flex size-5 shrink-0 items-center justify-center rounded bg-primary text-primary-foreground text-xs font-bold transition-colors hover:bg-primary/80"
-                            title={`Start thread on row ${rowIdx + 1}`}
-                          >
-                            +
-                          </button>
-                        ) : (
-                          <span className="inline-block size-5 shrink-0" />
-                        )}
-                        <span
-                          dangerouslySetInnerHTML={{
-                            __html: inlineMarkdownToHtml(cell),
-                          }}
-                        />
-                      </span>
-                    ) : (
-                      <span
-                        dangerouslySetInnerHTML={{
-                          __html: inlineMarkdownToHtml(cell),
-                        }}
-                      />
-                    )}
-                  </td>
+                    dangerouslySetInnerHTML={{
+                      __html: inlineMarkdownToHtml(cell),
+                    }}
+                  />
                 ))}
               </tr>
             );
@@ -517,7 +521,7 @@ function BlockRow({
   block,
   hasOpenThread,
   onCreateThread,
-  children,
+  renderThreads,
 }: {
   block: Block;
   hasOpenThread: boolean;
@@ -526,13 +530,24 @@ function BlockRow({
     startLine: number,
     endLine: number
   ) => void;
-  children?: React.ReactNode;
+  renderThreads?: (blockId: string, block: Block, highlightCallbacks: HighlightCallbacks) => React.ReactNode;
 }) {
   const [hovered, setHovered] = useState(false);
+  const [threadHighlightLines, setThreadHighlightLines] = useState<Set<number> | null>(null);
 
   const handleCreateThread = useCallback(() => {
     onCreateThread?.(block.id, block.startLine, block.endLine);
   }, [onCreateThread, block]);
+
+  const handleThreadHover = useCallback((startLine: number, endLine: number) => {
+    const lines = new Set<number>();
+    for (let i = startLine; i <= endLine; i++) lines.add(i);
+    setThreadHighlightLines(lines);
+  }, []);
+
+  const handleThreadUnhover = useCallback(() => {
+    setThreadHighlightLines(null);
+  }, []);
 
   // Code and table blocks have their own per-line/row "+" buttons,
   // so the outer BlockRow "+" button should be hidden for those types.
@@ -553,7 +568,7 @@ function BlockRow({
         );
       } else {
         rendered = (
-          <CodeBlockRenderer block={block} onCreateThread={onCreateThread} />
+          <CodeBlockRenderer block={block} onCreateThread={onCreateThread} externalHighlightLines={threadHighlightLines} />
         );
       }
       break;
@@ -568,7 +583,7 @@ function BlockRow({
       break;
     case "table":
       rendered = (
-        <TableRenderer block={block} onCreateThread={onCreateThread} />
+        <TableRenderer block={block} onCreateThread={onCreateThread} externalHighlightLines={threadHighlightLines} />
       );
       break;
   }
@@ -606,7 +621,7 @@ function BlockRow({
       </div>
 
       {/* Thread slot below the block */}
-      {children}
+      {renderThreads?.(block.id, block, { onThreadHover: handleThreadHover, onThreadUnhover: handleThreadUnhover })}
     </div>
   );
 }
@@ -633,9 +648,8 @@ export default function BlockRenderer({
           block={block}
           hasOpenThread={openThreadBlockIds.has(block.id)}
           onCreateThread={onCreateThread}
-        >
-          {children?.(block.id)}
-        </BlockRow>
+          renderThreads={children}
+        />
       ))}
     </div>
   );

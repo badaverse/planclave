@@ -23,12 +23,19 @@ interface Thread {
   comments: Comment[];
 }
 
+type BlockType = "heading" | "paragraph" | "code" | "list-item" | "blockquote" | "hr" | "table";
+
 interface BlockThreadProps {
   thread: Thread;
+  blockType?: BlockType;
+  blockStartLine?: number;
+  blockContent?: string;
   onAddComment: (threadId: string, content: string) => void;
   onResolve: (threadId: string) => void;
   onReopen: (threadId: string) => void;
   onDelete: (threadId: string) => void;
+  onHoverLine?: (startLine: number, endLine: number) => void;
+  onUnhoverLine?: () => void;
 }
 
 function formatTime(timestamp: number): string {
@@ -57,10 +64,15 @@ function getInitials(name: string): string {
 
 export default function BlockThread({
   thread,
+  blockType,
+  blockStartLine,
+  blockContent,
   onAddComment,
   onResolve,
   onReopen,
   onDelete,
+  onHoverLine,
+  onUnhoverLine,
 }: BlockThreadProps) {
   const [expanded, setExpanded] = useState(true);
   const [replyContent, setReplyContent] = useState("");
@@ -91,8 +103,38 @@ export default function BlockThread({
       ? `L${thread.startLine}`
       : `L${thread.startLine}-${thread.endLine}`;
 
+  // Compute internal line label for code blocks and tables
+  let internalLabel = "";
+  if (blockType === "code" && blockStartLine !== undefined) {
+    const internalStart = thread.startLine - blockStartLine - 1; // -1 for opening fence
+    if (internalStart >= 1) {
+      if (thread.startLine === thread.endLine) {
+        internalLabel = `Line ${internalStart}`;
+      } else {
+        const internalEnd = thread.endLine - blockStartLine - 1;
+        internalLabel = `Lines ${internalStart}-${internalEnd}`;
+      }
+    }
+  } else if (blockType === "table" && blockStartLine !== undefined && blockContent) {
+    const allLines = blockContent.split("\n").filter((l) => l.trim() !== "");
+    const hasSeparator = allLines.length > 1 && /^\s*\|[\s:|-]+\|\s*$/.test(allLines[1]);
+    const bodyStartOffset = hasSeparator ? 2 : 1;
+    const internalRow = thread.startLine - blockStartLine - bodyStartOffset + 1; // 1-indexed
+    if (internalRow >= 1) {
+      if (thread.startLine === thread.endLine) {
+        internalLabel = `Row ${internalRow}`;
+      } else {
+        const internalEndRow = thread.endLine - blockStartLine - bodyStartOffset + 1;
+        internalLabel = `Rows ${internalRow}-${internalEndRow}`;
+      }
+    }
+  }
+  const fullLabel = internalLabel ? `${lineLabel} (${internalLabel})` : lineLabel;
+
   return (
     <div
+      onMouseEnter={() => onHoverLine?.(thread.startLine, thread.endLine)}
+      onMouseLeave={() => onUnhoverLine?.()}
       className={cn(
         "ml-[60px] mb-2 overflow-hidden rounded-lg bg-card shadow-sm",
         "border-l-2",
@@ -132,7 +174,7 @@ export default function BlockThread({
           {thread.authorName}
         </span>
 
-        <span className="text-xs text-muted-foreground">{lineLabel}</span>
+        <span className="text-xs text-muted-foreground">{fullLabel}</span>
 
         {/* Status badge */}
         <Badge
