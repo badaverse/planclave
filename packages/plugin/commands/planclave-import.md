@@ -11,6 +11,9 @@ allowed-tools: Bash(planclave:*)
 
 The review above contains team feedback organized by block line ranges.
 
+**Finding the plan file**: The "Plan file" field above contains the filename.
+Read it directly from `~/.claude/plans/{filename}` — do not search or grep.
+
 Incorporate feedback from open threads into your revised plan.
 Resolved threads indicate the reviewer is satisfied — keep the current
 approach by default, but adjust at your discretion. Consider reviewer
