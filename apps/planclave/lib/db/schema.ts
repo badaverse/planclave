@@ -55,6 +55,10 @@ export const blockThreads = sqliteTable("block_threads", {
   status: text("status", { enum: ["open", "resolved"] })
     .notNull()
     .default("open"),
+  decision: text("decision"),           // "accept" | "reject" | null
+  instruction: text("instruction"),     // free-text modification instruction
+  resolvedByEmail: text("resolved_by_email"),
+  resolvedByName: text("resolved_by_name"),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
 });
 
