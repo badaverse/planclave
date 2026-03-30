@@ -79,7 +79,22 @@ export async function GET(
     let section = `### L${thread.startLine}-L${thread.endLine}: "${blockSnippet}"\n`;
 
     const firstComment = comments[0];
-    section += `\n**${firstComment.authorName}** [${thread.status}]: ${firstComment.content}`;
+    const decisionLabel = thread.decision === "accept"
+      ? "Accepted"
+      : thread.decision === "reject"
+        ? "Rejected"
+        : "Resolved";
+    const statusLabel = thread.status === "resolved" ? decisionLabel : thread.status;
+    section += `\n**${firstComment.authorName}** [${statusLabel}]: ${firstComment.content}`;
+
+    if (thread.status === "resolved") {
+      if (thread.resolvedByName) {
+        section += `\n- Resolved by: ${thread.resolvedByName}`;
+      }
+      if (thread.instruction) {
+        section += `\n- Instruction: ${thread.instruction}`;
+      }
+    }
 
     for (let i = 1; i < comments.length; i++) {
       section += `\n  > **${comments[i].authorName}**: ${comments[i].content}`;
@@ -102,7 +117,12 @@ Plan file: ${plan.planFilename || "unknown"}
 ${blockCommentSections.join("\n\n")}
 
 ## 요약
-${openThreads.length}개 미해결, ${resolvedThreads.length}개 해결됨.
+${(() => {
+  const acceptedThreads = resolvedThreads.filter((t) => t.decision === "accept");
+  const rejectedThreads = resolvedThreads.filter((t) => t.decision === "reject");
+  const otherResolved = resolvedThreads.length - acceptedThreads.length - rejectedThreads.length;
+  return `${openThreads.length}개 미해결, ${acceptedThreads.length}개 수락, ${rejectedThreads.length}개 거부, ${otherResolved}개 해결됨(결정 없음).`;
+})()}
 `;
 
   return new NextResponse(output, {
