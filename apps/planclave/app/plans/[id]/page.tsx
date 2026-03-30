@@ -21,6 +21,10 @@ interface Thread {
   authorEmail: string;
   status: "open" | "resolved";
   createdAt: number;
+  decision?: "accept" | "reject" | null;
+  instruction?: string | null;
+  resolvedByEmail?: string | null;
+  resolvedByName?: string | null;
   comments: {
     id: string;
     authorName: string;
@@ -176,11 +180,15 @@ export default function PlanDetailPage({
     if (res.ok) setThreads(await res.json());
   }
 
-  async function handleResolve(threadId: string) {
+  async function handleResolve(threadId: string, decision?: "accept" | "reject", instruction?: string) {
     await fetch(`/api/threads/${threadId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: "resolved" }),
+      body: JSON.stringify({
+        status: "resolved",
+        ...(decision && { decision }),
+        ...(instruction && { instruction }),
+      }),
     });
     const res = await fetch(
       `/api/plans/${planId}/threads?version=${currentVersion}`
