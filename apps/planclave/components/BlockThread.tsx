@@ -20,13 +20,17 @@ interface Thread {
   endLine: number;
   authorName: string;
   status: "open" | "resolved";
+  decision?: "accept" | "reject" | null;
+  instruction?: string | null;
+  resolvedByEmail?: string | null;
+  resolvedByName?: string | null;
   comments: Comment[];
 }
 
 interface BlockThreadProps {
   thread: Thread;
   onAddComment: (threadId: string, content: string) => void;
-  onResolve: (threadId: string) => void;
+  onResolve: (threadId: string, decision?: "accept" | "reject", instruction?: string) => void;
   onReopen: (threadId: string) => void;
   onDelete: (threadId: string) => void;
 }
@@ -65,6 +69,9 @@ export default function BlockThread({
   const [expanded, setExpanded] = useState(true);
   const [replyContent, setReplyContent] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showResolveForm, setShowResolveForm] = useState(false);
+  const [resolveDecision, setResolveDecision] = useState<"accept" | "reject" | null>(null);
+  const [resolveInstruction, setResolveInstruction] = useState("");
 
   const handleSubmitReply = async () => {
     const trimmed = replyContent.trim();
@@ -85,18 +92,66 @@ export default function BlockThread({
     }
   };
 
+  function handleResolveSubmit() {
+    onResolve(thread.id, resolveDecision ?? undefined, resolveInstruction.trim() || undefined);
+    setShowResolveForm(false);
+    setResolveDecision(null);
+    setResolveInstruction("");
+  }
+
+  function handleResolveCancel() {
+    setShowResolveForm(false);
+    setResolveDecision(null);
+    setResolveInstruction("");
+  }
+
   const isOpen = thread.status === "open";
   const lineLabel =
     thread.startLine === thread.endLine
       ? `L${thread.startLine}`
       : `L${thread.startLine}-${thread.endLine}`;
 
+  // Determine border color based on status/decision
+  const borderColor = isOpen
+    ? "border-l-primary/60"
+    : thread.decision === "reject"
+    ? "border-l-rose-500/60"
+    : "border-l-emerald-500/60";
+
+  // Determine badge label and color
+  function getBadgeProps() {
+    if (isOpen) {
+      return {
+        label: "open",
+        className: "border-primary/50 text-primary",
+      };
+    }
+    if (thread.decision === "accept") {
+      return {
+        label: "accepted",
+        className: "border-emerald-500/50 text-emerald-500",
+      };
+    }
+    if (thread.decision === "reject") {
+      return {
+        label: "rejected",
+        className: "border-rose-500/50 text-rose-500",
+      };
+    }
+    return {
+      label: "resolved",
+      className: "border-emerald-500/50 text-emerald-500",
+    };
+  }
+
+  const badgeProps = getBadgeProps();
+
   return (
     <div
       className={cn(
         "ml-[60px] mb-2 overflow-hidden rounded-lg bg-card shadow-sm",
         "border-l-2",
-        isOpen ? "border-l-primary/60" : "border-l-emerald-500/60"
+        borderColor
       )}
     >
       {/* Thread header -- clickable to toggle collapse */}
@@ -139,12 +194,10 @@ export default function BlockThread({
           variant="outline"
           className={cn(
             "ml-auto text-[10px] font-medium",
-            isOpen
-              ? "border-primary/50 text-primary"
-              : "border-emerald-500/50 text-emerald-500"
+            badgeProps.className
           )}
         >
-          {isOpen ? "open" : "resolved"}
+          {badgeProps.label}
         </Badge>
 
         {/* Comment count with speech bubble icon */}
@@ -198,6 +251,27 @@ export default function BlockThread({
             ))}
           </div>
 
+          {/* Resolved-by info and collapsible instruction */}
+          {!isOpen && (thread.resolvedByName || thread.instruction) && (
+            <div className="border-t border-border/40 px-3 py-2">
+              {thread.resolvedByName && (
+                <p className="text-[11px] text-muted-foreground/60 font-mono">
+                  resolved by {thread.resolvedByName}
+                </p>
+              )}
+              {thread.instruction && (
+                <details className="mt-1">
+                  <summary className="cursor-pointer text-[11px] text-muted-foreground/70 hover:text-muted-foreground select-none">
+                    instruction
+                  </summary>
+                  <p className="mt-1 pl-2 text-xs text-foreground/80 leading-relaxed border-l border-border/50">
+                    {thread.instruction}
+                  </p>
+                </details>
+              )}
+            </div>
+          )}
+
           {/* Reply form area */}
           <div className="border-t border-border/40 bg-secondary/50 px-3 py-3">
             <Textarea
@@ -208,14 +282,94 @@ export default function BlockThread({
               className="min-h-[60px] resize-none border-border/50 bg-background text-sm focus:ring-primary/50"
               rows={2}
             />
+
+            {/* Inline resolve form */}
+            {showResolveForm && isOpen && (
+              <div className="mt-2.5 rounded-md border border-border/50 bg-background/50 p-2.5">
+                <p className="mb-2 text-[11px] font-medium text-muted-foreground">
+                  Resolve as:
+                </p>
+                <div className="mb-2 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setResolveDecision(
+                        resolveDecision === "accept" ? null : "accept"
+                      )
+                    }
+                    className={cn(
+                      "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                      resolveDecision === "accept"
+                        ? "bg-emerald-500/20 text-emerald-400 ring-1 ring-emerald-500/50"
+                        : "bg-secondary text-muted-foreground hover:bg-emerald-500/10 hover:text-emerald-400"
+                    )}
+                  >
+                    Accept
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setResolveDecision(
+                        resolveDecision === "reject" ? null : "reject"
+                      )
+                    }
+                    className={cn(
+                      "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                      resolveDecision === "reject"
+                        ? "bg-rose-500/20 text-rose-400 ring-1 ring-rose-500/50"
+                        : "bg-secondary text-muted-foreground hover:bg-rose-500/10 hover:text-rose-400"
+                    )}
+                  >
+                    Reject
+                  </button>
+                </div>
+                <Textarea
+                  value={resolveInstruction}
+                  onChange={(e) => setResolveInstruction(e.target.value)}
+                  placeholder="Instruction (optional)..."
+                  className="min-h-[50px] resize-none border-border/50 bg-background text-xs"
+                  rows={2}
+                />
+                <div className="mt-2 flex items-center gap-1.5">
+                  <Button
+                    size="xs"
+                    className={cn(
+                      "text-xs",
+                      resolveDecision === "accept"
+                        ? "bg-emerald-600 text-white hover:bg-emerald-500"
+                        : resolveDecision === "reject"
+                        ? "bg-rose-600 text-white hover:bg-rose-500"
+                        : "bg-primary text-primary-foreground hover:bg-primary/90"
+                    )}
+                    onClick={handleResolveSubmit}
+                  >
+                    Confirm
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="text-xs text-muted-foreground"
+                    onClick={handleResolveCancel}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            )}
+
             <div className="mt-2.5 flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 {isOpen ? (
                   <Button
                     variant="outline"
                     size="xs"
-                    className="border-border/60 hover:border-primary/50 hover:text-primary"
-                    onClick={() => onResolve(thread.id)}
+                    className={cn(
+                      "border-border/60",
+                      showResolveForm
+                        ? "border-primary/50 text-primary"
+                        : "hover:border-primary/50 hover:text-primary"
+                    )}
+                    onClick={() => setShowResolveForm(!showResolveForm)}
                   >
                     Resolve
                   </Button>

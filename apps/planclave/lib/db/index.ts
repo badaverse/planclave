@@ -107,4 +107,14 @@ function runMigrations(sqlite: Database.Database) {
       // Column already exists — ignore
     }
   }
+
+  const alterBlockThreadsResolution = [
+    `ALTER TABLE block_threads ADD COLUMN decision TEXT`,
+    `ALTER TABLE block_threads ADD COLUMN instruction TEXT`,
+    `ALTER TABLE block_threads ADD COLUMN resolved_by_email TEXT`,
+    `ALTER TABLE block_threads ADD COLUMN resolved_by_name TEXT`,
+  ];
+  for (const sql of alterBlockThreadsResolution) {
+    try { sqlite.exec(sql); } catch {} // sqlite.exec is the better-sqlite3 DB method, not child_process
+  }
 }
